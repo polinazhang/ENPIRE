@@ -92,15 +92,8 @@ class OpenAICodexBackend(AgentBackend):
     spec = AgentBackendSpec(
         backend="openai_codex",
         label="OpenAI Codex",
-        models=(
-            "gpt-5.4",
-            "gpt-5.4-mini",
-            "gpt-5.3-codex",
-            "gpt-5.2",
-            "gpt-5.1-codex-max",
-            "gpt-5.1-codex-mini",
-        ),
-        default_model="gpt-5.4",
+        models=("gpt-6.1-sol",),
+        default_model="gpt-6.1-sol",
         reasoning_options=("low", "medium", "high", "xhigh"),
         default_reasoning="low",
     )
@@ -133,6 +126,8 @@ class OpenAICodexBackend(AgentBackend):
         if session_id:
             return [
                 "codex",
+                "--sandbox",
+                "danger-full-access",
                 "exec",
                 "resume",
                 "--json",
@@ -145,6 +140,8 @@ class OpenAICodexBackend(AgentBackend):
         else:
             return [
                 "codex",
+                "--sandbox",
+                "danger-full-access",
                 "exec",
                 "--json",
                 "--color",
@@ -153,8 +150,6 @@ class OpenAICodexBackend(AgentBackend):
                 str(context.project_root),
                 "--output-last-message",
                 str(output_file),
-                "-s",
-                "read-only",
                 *common_config,
                 message,
             ]
@@ -168,6 +163,7 @@ class OpenAICodexBackend(AgentBackend):
         system_prompt: str,
         config: AgentBridgeConfig,
         context: ProviderContext,
+        replace_system_prompt: bool = False,
     ) -> TurnResult:
         wrapped_message = (
             f"[System instructions]\n\n{system_prompt}\n\n---\n\n"

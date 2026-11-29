@@ -906,7 +906,7 @@ def main(cfg: DictConfig) -> None:
         except Exception as _e:
             print(f"[run_script] Skill log flush failed: {_e}")
 
-    _save_result(log_dir, namespace.get("get_task_info"), exec_error)
+    _save_result(log_dir, _env.get_task_info, exec_error)
 
     # exec.log
     stdout_text = stdout_capture.getvalue()
