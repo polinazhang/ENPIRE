@@ -827,8 +827,6 @@ class RoboCasaEnv:
             if any(body_name.startswith(p) for p in exclude_body_prefixes):
                 continue
             pos_world = data.geom_xpos[i].copy()
-            if float(np.linalg.norm(pos_world[:2] - base_pos[:2])) > max_dist:
-                continue
             size = model.geom_size[i].copy()
             if gtype == 6:
                 dims = size * 2.0
@@ -837,6 +835,10 @@ class RoboCasaEnv:
             else:
                 continue
             if np.max(dims) < min_size:
+                continue
+            half_world = np.abs(data.geom_xmat[i].reshape(3, 3)) @ (dims / 2.0)
+            delta_xy = np.maximum(np.abs(pos_world[:2] - base_pos[:2]) - half_world[:2], 0)
+            if float(np.linalg.norm(delta_xy)) > max_dist:
                 continue
             names.append(mj.mj_id2name(model, mj.mjtObj.mjOBJ_GEOM, i) or f"geom_{i}")
             positions_list.append(pos_world)

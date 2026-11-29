@@ -310,15 +310,8 @@ class PandaMotionPlannerCurobo:
         return robot_cfg
 
     def _build_world_cfg(self):
-        """Minimal world with a ground plane — cuRobo MESH checker requires >= 1 obstacle."""
-        from curobo.geom.types import Cuboid
-
-        ground = Cuboid(
-            name="ground_plane",
-            pose=[0.0, 0.0, -0.05, 1.0, 0.0, 0.0, 0.0],  # 5cm below origin
-            dims=[10.0, 10.0, 0.01],
-        )
-        return self._WorldConfig(cuboid=[ground])
+        """Start empty; collision obstacles must come from the simulator."""
+        return self._WorldConfig(cuboid=[])
 
     def update_world_from_sim(
         self,
@@ -359,15 +352,6 @@ class PandaMotionPlannerCurobo:
         R_base = R.from_quat(np.asarray(base_quat_xyzw, dtype=np.float64))
 
         cuboids = []
-        # Always include ground plane
-        cuboids.append(
-            Cuboid(
-                name="ground_plane",
-                pose=[0.0, 0.0, -0.05, 1.0, 0.0, 0.0, 0.0],
-                dims=[10.0, 10.0, 0.01],
-            )
-        )
-
         for i in range(model.ngeom):
             # Only collision geoms (group 0)
             if model.geom_group[i] != 0:
@@ -390,11 +374,6 @@ class PandaMotionPlannerCurobo:
             pos_world = data.geom_xpos[i].copy()
             rot_world = data.geom_xmat[i].reshape(3, 3).copy()
 
-            # Distance filter
-            dist = float(np.linalg.norm(pos_world[:2] - base_pos[:2]))
-            if dist > max_dist:
-                continue
-
             # Size filter
             size = model.geom_size[i].copy()
             if gtype == 6:  # box: size = half-extents
@@ -405,6 +384,11 @@ class PandaMotionPlannerCurobo:
                 continue
 
             if np.max(dims) < min_size:
+                continue
+
+            half_world = np.abs(rot_world) @ (dims / 2.0)
+            delta_xy = np.maximum(np.abs(pos_world[:2] - base_pos[:2]) - half_world[:2], 0)
+            if float(np.linalg.norm(delta_xy)) > max_dist:
                 continue
 
             # Skip all thin slabs (counter tops, shelves, doors, walls).
@@ -432,9 +416,11 @@ class PandaMotionPlannerCurobo:
             cuboids.append(Cuboid(name=name, pose=pose, dims=dims.tolist()))
 
         world_cfg = self._WorldConfig(cuboid=cuboids)
+        # Empty updates must also disable obstacles from the previous scene.
+        self._motion_gen.clear_world_cache()
         self._motion_gen.update_world(world_cfg)
         n = len(cuboids)
-        print(f"[PandaCurobo] Updated world: {n} obstacles ({n - 1} from sim + ground)")
+        print(f"[PandaCurobo] Updated world: {n} simulator obstacles")
         return n
 
     def update_world_from_geoms(
@@ -481,13 +467,7 @@ class PandaMotionPlannerCurobo:
             payload.get("dims_array", np.empty((0, 3))), dtype=np.float64
         )
 
-        cuboids = [
-            Cuboid(
-                name="ground_plane",
-                pose=[0.0, 0.0, -0.05, 1.0, 0.0, 0.0, 0.0],
-                dims=[10.0, 10.0, 0.01],
-            )
-        ]
+        cuboids = []
 
         for i in range(len(names)):
             dims = dims_arr[i]
@@ -511,10 +491,12 @@ class PandaMotionPlannerCurobo:
             cuboids.append(Cuboid(name=names[i], pose=pose, dims=dims.tolist()))
 
         world_cfg = self._WorldConfig(cuboid=cuboids)
+        # Empty updates must also disable obstacles from the previous scene.
+        self._motion_gen.clear_world_cache()
         self._motion_gen.update_world(world_cfg)
         n = len(cuboids)
         print(
-            f"[PandaCurobo] Updated world: {n} obstacles ({n - 1} from geoms + ground)"
+            f"[PandaCurobo] Updated world: {n} simulator obstacles"
         )
         return n
 
