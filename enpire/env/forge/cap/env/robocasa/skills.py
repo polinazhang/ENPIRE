@@ -826,12 +826,7 @@ def make_namespace(
         elif backend_norm == "curobo":
             planner = _get_planner()
 
-            # Populate the planner's world from the current sim scene. Without
-            # this, cuRobo plans against a ground-plane-only world and will
-            # happily path through cabinets / counters / walls. Failure to
-            # update is logged and downgraded to a warning — we still plan
-            # (same behaviour as before this change: empty world), so a single
-            # failed update doesn't break the task.
+            # Never execute against a stale/incomplete collision world.
             try:
                 kwargs: dict = {}
                 if exclude_body_prefixes is not None:
@@ -842,11 +837,7 @@ def make_namespace(
                     "move_with_curobo: world updated with %d obstacles", n_obstacles
                 )
             except Exception as exc:
-                logger.warning(
-                    "move_with_curobo: world update failed (%s); "
-                    "planning against stale/empty world",
-                    exc,
-                )
+                return FreespaceResult(status="Error", reason=f"Collision world update failed: {exc}")
 
             # Plan — Panda planner uses right_* convention for single arm
             plan_result = planner.plan_to_pose(
@@ -1074,7 +1065,7 @@ def make_namespace(
             n = planner.update_world_from_geoms(e.get_collision_geoms(**kwargs))
             logger.debug("select_best_grasp: world updated with %d obstacles", n)
         except Exception as exc:
-            logger.warning("select_best_grasp: world update failed (%s)", exc)
+            return FreespaceResult(status="Error", reason=f"Collision world update failed: {exc}", planning_mode="batch", side=side)
 
         obs = e.get_arm_observation(side)
         current_jp = np.asarray(obs["joint_pos"], dtype=np.float64)
@@ -1349,9 +1340,7 @@ def make_namespace(
                 n,
             )
         except Exception as exc:
-            logger.warning(
-                "select_best_grasp_two_step: pregrasp world update failed (%s)", exc
-            )
+            return FreespaceResult(status="Error", reason=f"Collision world update failed: {exc}", planning_mode="batch", side=side)
 
         try:
             pre_result = planner.plan_batch_to_pose(

@@ -218,8 +218,9 @@ class RoboCasaEnv:
         }
         if f"{prefix}eef_pos" in obs:
             result["ee_pos"] = obs[f"{prefix}eef_pos"].copy()
-        if f"{prefix}eef_quat" in obs:
-            result["ee_quat"] = obs[f"{prefix}eef_quat"].copy()
+        # Position and orientation must describe the same grip site. The
+        # legacy eef_quat observable describes the hand body, rotated 90 deg.
+        result["ee_quat"] = obs[f"{prefix}eef_quat_site"].copy()
         return result
 
     def command_arm(self, side: str, cmd: dict) -> None:
@@ -500,7 +501,7 @@ class RoboCasaEnv:
 
         with self._lock:
             cur_pos = self._obs[f"{prefix}eef_pos"].copy()
-            cur_quat = self._obs[f"{prefix}eef_quat"].copy()
+            cur_quat = self._obs[f"{prefix}eef_quat_site"].copy()
             base_quat = self._obs.get("robot0_base_quat")
 
         # Position delta in world frame
@@ -788,73 +789,17 @@ class RoboCasaEnv:
     # ------------------------------------------------------------------
 
     def get_collision_geoms(
-        self,
-        exclude_body_prefixes: list[str] | None = None,
-        max_dist: float = 1.2,
-        min_size: float = 0.03,
+        self, exclude_body_prefixes=None, max_dist=1.2, min_size=0.0,
     ) -> dict:
-        """Extract collision geometry from MuJoCo sim as numpy arrays.
-
-        Returns dict with base_pos, base_quat_xyzw, names, positions,
-        rot_mats, dims_array, n_geoms — same format as CapServer.
-        """
-        import mujoco as mj
-
+        """Export simulator-owned physical geometry, including meshes and thin parts."""
+        from enpire.env.forge.experimental.mujoco_collision import extract_collision_geoms
         if exclude_body_prefixes is None:
             exclude_body_prefixes = ["robot0", "gripper", "mobilebase"]
-
-        bp = self.get_base_pose()
-        base_pos = np.asarray(bp.get("base_pos", np.zeros(3)), dtype=np.float64)
-        base_quat = np.asarray(bp.get("base_quat", [0, 0, 0, 1]), dtype=np.float64)
-
-        sim = self._env.sim
-        model = sim.model._model
-        data = sim.data._data
-
-        names: list[str] = []
-        positions_list: list[np.ndarray] = []
-        rot_mats_list: list[np.ndarray] = []
-        dims_list: list[np.ndarray] = []
-
-        for i in range(model.ngeom):
-            if model.geom_group[i] != 0:
-                continue
-            gtype = int(model.geom_type[i])
-            if gtype not in (5, 6):  # cylinder, box
-                continue
-            body_id = model.geom_bodyid[i]
-            body_name = mj.mj_id2name(model, mj.mjtObj.mjOBJ_BODY, body_id) or ""
-            if any(body_name.startswith(p) for p in exclude_body_prefixes):
-                continue
-            pos_world = data.geom_xpos[i].copy()
-            size = model.geom_size[i].copy()
-            if gtype == 6:
-                dims = size * 2.0
-            elif gtype == 5:
-                dims = np.array([size[0] * 2, size[0] * 2, size[1] * 2])
-            else:
-                continue
-            if np.max(dims) < min_size:
-                continue
-            half_world = np.abs(data.geom_xmat[i].reshape(3, 3)) @ (dims / 2.0)
-            delta_xy = np.maximum(np.abs(pos_world[:2] - base_pos[:2]) - half_world[:2], 0)
-            if float(np.linalg.norm(delta_xy)) > max_dist:
-                continue
-            names.append(mj.mj_id2name(model, mj.mjtObj.mjOBJ_GEOM, i) or f"geom_{i}")
-            positions_list.append(pos_world)
-            rot_mats_list.append(data.geom_xmat[i].reshape(3, 3).copy())
-            dims_list.append(dims)
-
-        n = len(names)
-        return {
-            "base_pos": base_pos,
-            "base_quat_xyzw": base_quat,
-            "names": names,
-            "positions": np.array(positions_list) if n else np.empty((0, 3)),
-            "rot_mats": np.array(rot_mats_list) if n else np.empty((0, 3, 3)),
-            "dims_array": np.array(dims_list) if n else np.empty((0, 3)),
-            "n_geoms": n,
-        }
+        base = self.get_base_pose()
+        return extract_collision_geoms(
+            self._env.sim, base.get("base_pos", np.zeros(3)),
+            base.get("base_quat", [0,0,0,1]), exclude_body_prefixes, max_dist, min_size,
+        )
 
     # ------------------------------------------------------------------
     # Navigation helpers

@@ -299,9 +299,9 @@ class PandaMotionPlannerCurobo:
         kin["asset_root_path"] = str(assets_root / asset_root_rel)
         # franka.yml uses ee_link="panda_hand" (wrist frame). Robosuite's
         # eef_pos reports the grip_site (fingertip), ~10cm below panda_hand.
-        # We keep panda_hand as EE and apply a constant offset in the script
-        # when transforming targets. This avoids frame convention mismatches
-        # between cuRobo's panda_hand and robosuite's grip_site orientations.
+        # Keep panda_hand as the kinematic EE. Simulator updates measure the
+        # full rigid hand-to-grip-site transform (translation AND rotation),
+        # which pose requests invert before entering the original IK solver.
 
         all_joint_names = list(kin["cspace"]["joint_names"])
         locked = set(kin.get("lock_joints", {}).keys())
@@ -314,114 +314,15 @@ class PandaMotionPlannerCurobo:
         return self._WorldConfig(cuboid=[])
 
     def update_world_from_sim(
-        self,
-        sim,
-        base_pos: np.ndarray,
-        base_quat_xyzw: np.ndarray,
-        exclude_body_prefixes: tuple[str, ...] = ("robot0", "gripper", "mobilebase"),
-        max_dist: float = 1.2,
-        min_size: float = 0.03,
+        self, sim, base_pos, base_quat_xyzw,
+        exclude_body_prefixes=("robot0", "gripper", "mobilebase"),
+        max_dist=1.2, min_size=0.0,
     ) -> int:
-        """Extract MuJoCo collision geoms and update cuRobo's world config.
-
-        Filters environment collision geoms (group 0) by distance from arm base,
-        converts boxes and cylinders to cuRobo Cuboids, and transforms to the
-        arm base frame.
-
-        Args:
-            sim: robosuite sim object (has .model._model and .data._data)
-            base_pos: arm base position in world frame (3,)
-            base_quat_xyzw: arm base quaternion in world frame (4,) xyzw
-            exclude_body_prefixes: body name prefixes to skip (robot parts)
-            max_dist: only include geoms within this distance from base (meters)
-            min_size: skip geoms smaller than this (meters)
-
-        Returns:
-            Number of obstacles added.
-        """
-        import mujoco
-        from curobo.geom.types import Cuboid
-        from scipy.spatial.transform import Rotation as R
-
-        if self._motion_gen is None:
-            raise RuntimeError("Motion generator is not initialized")
-
-        model = sim.model._model
-        data = sim.data._data
-        base_pos = np.asarray(base_pos, dtype=np.float64)
-        R_base = R.from_quat(np.asarray(base_quat_xyzw, dtype=np.float64))
-
-        cuboids = []
-        for i in range(model.ngeom):
-            # Only collision geoms (group 0)
-            if model.geom_group[i] != 0:
-                continue
-
-            gtype = int(model.geom_type[i])
-            # Only handle box (6) and cylinder (5) — skip mesh/sphere/etc for now
-            if gtype not in (5, 6):
-                continue
-
-            # Skip robot geoms
-            body_id = model.geom_bodyid[i]
-            body_name = (
-                mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, body_id) or ""
-            )
-            if any(body_name.startswith(p) for p in exclude_body_prefixes):
-                continue
-
-            # Get world-frame pose
-            pos_world = data.geom_xpos[i].copy()
-            rot_world = data.geom_xmat[i].reshape(3, 3).copy()
-
-            # Size filter
-            size = model.geom_size[i].copy()
-            if gtype == 6:  # box: size = half-extents
-                dims = size * 2.0
-            elif gtype == 5:  # cylinder: size = [radius, half-height, 0]
-                dims = np.array([size[0] * 2, size[0] * 2, size[1] * 2])
-            else:
-                continue
-
-            if np.max(dims) < min_size:
-                continue
-
-            half_world = np.abs(rot_world) @ (dims / 2.0)
-            delta_xy = np.maximum(np.abs(pos_world[:2] - base_pos[:2]) - half_world[:2], 0)
-            if float(np.linalg.norm(delta_xy)) > max_dist:
-                continue
-
-            # Skip all thin slabs (counter tops, shelves, doors, walls).
-            # These are thin in one dimension and wide in the other two.
-            sorted_dims = sorted(dims)
-            if sorted_dims[0] < 0.05 and sorted_dims[1] > 0.15:
-                continue
-
-            # Transform to arm base frame
-            pos_base = R_base.inv().apply(pos_world - base_pos)
-            R_geom_world = R.from_matrix(rot_world)
-            R_geom_base = R_base.inv() * R_geom_world
-            quat_base_wxyz = R_geom_base.as_quat()[[3, 0, 1, 2]]  # xyzw → wxyz
-
-            name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, i) or f"geom_{i}"
-            pose = [
-                float(pos_base[0]),
-                float(pos_base[1]),
-                float(pos_base[2]),
-                float(quat_base_wxyz[0]),
-                float(quat_base_wxyz[1]),
-                float(quat_base_wxyz[2]),
-                float(quat_base_wxyz[3]),
-            ]
-            cuboids.append(Cuboid(name=name, pose=pose, dims=dims.tolist()))
-
-        world_cfg = self._WorldConfig(cuboid=cuboids)
-        # Empty updates must also disable obstacles from the previous scene.
-        self._motion_gen.clear_world_cache()
-        self._motion_gen.update_world(world_cfg)
-        n = len(cuboids)
-        print(f"[PandaCurobo] Updated world: {n} simulator obstacles")
-        return n
+        """Use the same physical geometry extraction as the RPC adapter."""
+        from enpire.env.forge.experimental.mujoco_collision import extract_collision_geoms
+        return self.update_world_from_geoms(extract_collision_geoms(
+            sim, base_pos, base_quat_xyzw, exclude_body_prefixes, max_dist, min_size,
+        ))
 
     def update_world_from_geoms(
         self,
@@ -441,7 +342,7 @@ class PandaMotionPlannerCurobo:
         Returns:
             Number of obstacles added.
         """
-        from curobo.geom.types import Cuboid
+        from curobo.geom.types import Cuboid, Mesh
         from scipy.spatial.transform import Rotation as R
 
         if self._motion_gen is None:
@@ -467,7 +368,10 @@ class PandaMotionPlannerCurobo:
             payload.get("dims_array", np.empty((0, 3))), dtype=np.float64
         )
 
-        cuboids = []
+        cuboids, meshes = [], []
+        mesh_data = payload.get("mesh_data", {})
+        if isinstance(mesh_data, np.ndarray):
+            mesh_data = mesh_data.item()
 
         for i in range(len(names)):
             dims = dims_arr[i]
@@ -488,17 +392,52 @@ class PandaMotionPlannerCurobo:
                 float(quat_base_wxyz[2]),
                 float(quat_base_wxyz[3]),
             ]
-            cuboids.append(Cuboid(name=names[i], pose=pose, dims=dims.tolist()))
+            if names[i] in mesh_data:
+                geometry = mesh_data[names[i]]
+                meshes.append(Mesh(name=names[i], pose=pose,
+                                   vertices=np.asarray(geometry["vertices"]).tolist(),
+                                   faces=np.asarray(geometry["faces"]).tolist()))
+            else:
+                types = payload.get("geom_types")
+                if types is not None and int(types[i]) != 6:
+                    raise ValueError(f"Missing collision surface for {names[i]}")
+                cuboids.append(Cuboid(name=names[i], pose=pose, dims=dims.tolist()))
 
-        world_cfg = self._WorldConfig(cuboid=cuboids)
+        world_cfg = self._WorldConfig(cuboid=cuboids, mesh=meshes)
         # Empty updates must also disable obstacles from the previous scene.
         self._motion_gen.clear_world_cache()
         self._motion_gen.update_world(world_cfg)
-        n = len(cuboids)
+        self._calibrate_eef(payload, bp, R_base)
+        n = len(cuboids) + len(meshes)
         print(
             f"[PandaCurobo] Updated world: {n} simulator obstacles"
         )
         return n
+
+    def _eef_to_hand_pose(self, position, quaternion_xyzw):
+        from scipy.spatial.transform import Rotation as R
+        site_rotation = R.from_quat(quaternion_xyzw)
+        offset_rotation = getattr(self, "_hand_to_eef_rotation", R.identity())
+        offset_position = getattr(self, "_hand_to_eef_position", np.array([0.,0.,_GRIP_TO_HAND_OFFSET]))
+        hand_rotation = site_rotation*offset_rotation.inv()
+        return np.asarray(position)-hand_rotation.apply(offset_position), hand_rotation.as_quat()
+
+    def _calibrate_eef(self, payload, base_pos, base_rotation):
+        from scipy.spatial.transform import Rotation as R
+        calibration = payload.get("eef_calibration")
+        if isinstance(calibration, np.ndarray):
+            calibration = calibration.item()
+        if calibration is None:
+            return
+        q = self._tensor_args.to_device(np.asarray(calibration["joint_pos"]).reshape(1,7))
+        state = self._motion_gen.kinematics.get_state(q)
+        hand_pos = state.ee_position[0].detach().cpu().numpy()
+        hand_quat = state.ee_quaternion[0].detach().cpu().numpy()[[1,2,3,0]]
+        hand_rotation = R.from_quat(hand_quat)
+        site_pos = base_rotation.inv().apply(np.asarray(calibration["position"])-base_pos)
+        site_rotation = base_rotation.inv()*R.from_quat(calibration["quaternion_xyzw"])
+        self._hand_to_eef_position = hand_rotation.inv().apply(site_pos-hand_pos)
+        self._hand_to_eef_rotation = hand_rotation.inv()*site_rotation
 
     # ------------------------------------------------------------------
     # MotionGen setup
@@ -829,10 +768,7 @@ class PandaMotionPlannerCurobo:
         batch_size = target_pos.shape[0]
         current_jp = np.asarray(current_jp, dtype=np.float64).ravel()[: self.DOF]
 
-        from scipy.spatial.transform import Rotation as _R
-
-        ee_z = _R.from_quat(target_quat).apply([0, 0, 1])
-        target_pos = target_pos - _GRIP_TO_HAND_OFFSET * ee_z
+        target_pos, target_quat = self._eef_to_hand_pose(target_pos, target_quat)
 
         # Split into chunks of _batch_planner_capacity
         results = []
