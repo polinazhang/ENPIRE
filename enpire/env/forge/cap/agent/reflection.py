@@ -467,11 +467,29 @@ def _capture_camera_frames(
     cameras: list[str],
     label: str = "reflect",
 ) -> tuple[list, list[str]]:
-    """Capture valid frames from multiple cameras.
+    """Read subprocess episode pairs, or capture inline execution frames.
 
     Returns (images, labels) — parallel lists of numpy arrays and camera names.
     Skips cameras that fail or return dummy frames.
     """
+    # A subprocess episode lives in a different simulator from the parent.
+    # Its saved pairs show the actual execution, not the parent's reset scene.
+    per_seed = ctx.evaluation.details.get("per_seed", []) if ctx.evaluation else []
+    if ctx.session is not None and len(per_seed) == 1:
+        import numpy as np
+        from PIL import Image
+
+        exec_id = per_seed[0].get("exec_id", 0)
+        vis_dir = ctx.session.exec_dir(ctx.iteration, exec_id) / "vis"
+        images, labels = [], []
+        for cam in cameras:
+            path = vis_dir / f"{cam}_before_after.png"
+            if path.exists():
+                with Image.open(path) as frame:
+                    images.append(np.array(frame.convert("RGB")))
+                labels.append(f"{cam}: before (left), after (right)")
+        return images, labels
+
     get_camera_image = ctx.namespace.get("get_camera_image")
     if get_camera_image is None:
         return [], []
@@ -504,6 +522,10 @@ def _compute_visual_diff(
     and returns the VLM's description.  Returns empty string if frames are
     unavailable or the query fails.
     """
+    per_seed = ctx.evaluation.details.get("per_seed", []) if ctx.evaluation else []
+    if ctx.session is not None and len(per_seed) == 1:
+        # The scene query already receives the subprocess's before/after pairs.
+        return ""
     if not ctx.frames_before or not ctx.frames_after:
         return ""
 
@@ -810,11 +832,14 @@ def _render_cross_seed_prompt(ctx: AgentContext, per_seed_evidence: str) -> str:
 
 
 def _reflect_cross_seed(ctx: AgentContext, llm: LLMBackend) -> str | None:
-    """Run the cross-seed Phase B synthesis if per-seed data is available.
+    """Run cross-seed Phase B synthesis for multiple evaluated episodes.
 
     Returns the LLM-generated feedback, or ``None`` if no per-seed data is
-    present and the caller should fall back to single-seed reflection.
+    present or only one episode ran, so the caller uses single-seed reflection.
     """
+    per_seed = ctx.evaluation.details.get("per_seed", []) if ctx.evaluation else []
+    if len(per_seed) <= 1:
+        return None
     evidence = _build_per_seed_evidence(ctx)
     if evidence is None:
         return None
