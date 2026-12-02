@@ -17,7 +17,7 @@ def create_runtime(
     env_name: str,
     *,
     viewer: bool = False,
-    vlm_backend: str = "gemini",
+    vlm_backend: str = "codex",
     seed: Optional[int] = None,
     layout_id: Optional[int] = None,
     style_id: Optional[int] = None,

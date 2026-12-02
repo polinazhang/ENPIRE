@@ -249,7 +249,7 @@ SMOL_VLM_MODEL = "HuggingFaceTB/SmolVLM-256M-Instruct"
 GEMINI_VL_MODEL = os.environ.get("GEMINI_VL_MODEL", "gemini-2.5-flash")
 
 # Default backend for vlm_query(...) when callers do not pass backend=...
-DEFAULT_VLM_BACKEND = os.environ.get("DEFAULT_VLM_BACKEND", "qwen")
+DEFAULT_VLM_BACKEND = os.environ.get("DEFAULT_VLM_BACKEND", "codex")
 
 # Qwen3-VL via SSH tunnel (ssh -N -L 8402:localhost:8000 <gpu-node>).
 QWEN_VL_URL = os.environ.get("QWEN_VL_URL", "http://localhost:8402/v1")

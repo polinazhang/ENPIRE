@@ -76,7 +76,7 @@ class VlmQueryTool(Tool):
     name = "vlm_query"
     description = (
         "Query a vision-language model with a text prompt and optional images. "
-        'Backends: "smol_vlm" (local vLLM, fast), "gemini" (Google), '
+        'Backends: "codex" (authenticated Codex CLI), "smol_vlm" (local vLLM, fast), "gemini" (Google), '
         '"gemini_pro" (Gemini Pro with thinking), "nvidia" (NVIDIA gateway), '
         '"qwen" (local vLLM), "gpt" (OpenAI). '
         'Use media=["camera:top", "local:~/img.png", "web:https://..."] for '
@@ -88,7 +88,7 @@ class VlmQueryTool(Tool):
             "backend",
             "str",
             "VLM backend — one of the transport-registered names "
-            '("gemini", "gemini_pro", "gpt", "nvidia", "qwen", "smol_vlm").',
+            '("codex", "gemini", "gemini_pro", "gpt", "nvidia", "qwen", "smol_vlm").',
             required=False,
             default=DEFAULT_VLM_BACKEND,
         ),

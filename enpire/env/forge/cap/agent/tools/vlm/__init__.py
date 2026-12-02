@@ -23,6 +23,7 @@ from __future__ import annotations
 
 # Importing each backend module registers it with the transport registry.
 from enpire.env.forge.cap.agent.tools.vlm.backends import (  # noqa: F401
+    codex,
     gemini,
     gpt,
     nvidia,

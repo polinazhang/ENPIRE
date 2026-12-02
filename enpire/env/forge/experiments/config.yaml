@@ -10,9 +10,9 @@ defaults:
   - base_config
   - infra: ports
   - optional robot: null
-  - llm: bridge_claude
+  - llm: bridge_openai
   - agent: defaults
-  - reflection: gemini
+  - reflection: codex
   - reward: oracle
   - _self_
   - optional experiment: null
@@ -32,8 +32,8 @@ runtime:
 skill_reflection:
   enabled: false
   cameras: [top, wrist]
-  vlm_backend: nvidia
-  vlm_model: null
+  vlm_backend: codex
+  vlm_model: gpt-6.1-sol
   max_workers: 4
 
 

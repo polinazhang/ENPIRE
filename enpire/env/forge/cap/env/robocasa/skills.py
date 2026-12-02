@@ -268,7 +268,7 @@ def _densify_waypoints(
 def make_namespace(
     env: RoboCasaEnv,
     *,
-    vlm_backend: str = "gemini",
+    vlm_backend: str = "codex",
     curobo_host: str = _CUROBO_HOST,
     curobo_port: int = _CUROBO_PORT,
     sam3_host: str | None = None,

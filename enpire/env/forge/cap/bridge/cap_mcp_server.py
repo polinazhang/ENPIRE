@@ -119,27 +119,19 @@ def vlm_query(text: str, camera: str = "top") -> str:
 
     b64_jpeg = cam_data.get("image", "")
 
-    from enpire.env.forge.cap.config import QWEN_VL_MODEL, QWEN_VL_URL
+    import base64
+    import io
 
-    try:
-        from openai import OpenAI
-        client = OpenAI(base_url=QWEN_VL_URL, api_key="EMPTY", timeout=30.0)
-        resp = client.chat.completions.create(
-            model=QWEN_VL_MODEL,
-            messages=[{
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_jpeg}"}},
-                    {"type": "text", "text": text},
-                ],
-            }],
-            max_tokens=512,
-            temperature=0.2,
-            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-        )
-        return resp.choices[0].message.content
-    except Exception as e:
-        return f"VLM query failed: {e}. Is the SSH tunnel running?"
+    import numpy as np
+    from PIL import Image
+
+    from enpire.env.forge.cap.agent.tools.vlm import query
+    from enpire.env.forge.cap.config import DEFAULT_VLM_BACKEND
+
+    with Image.open(io.BytesIO(base64.b64decode(b64_jpeg))) as frame:
+        image = np.array(frame.convert("RGB"))
+    return query(DEFAULT_VLM_BACKEND, text=text, images=[image])
+
 
 
 if __name__ == "__main__":

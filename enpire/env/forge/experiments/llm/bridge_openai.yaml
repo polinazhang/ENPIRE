@@ -1,5 +1,5 @@
 # @package _global_
-# OpenAI Codex backend via the agent bridge. Uses GPT-5-4 by default.
+# OpenAI Codex backend via the agent bridge.
 # Respects stage-specific system prompts.
 #
 # Requirements:
@@ -8,4 +8,4 @@
 
 llm:
   backend: "bridge:openai_codex"
-  model: null  # use provider default
+  model: gpt-6.1-sol

@@ -1,0 +1,5 @@
+# @package _global_
+# Uses the existing Codex CLI login, including image attachments.
+reflection:
+  vlm_backend: codex
+  vlm_model: gpt-6.1-sol

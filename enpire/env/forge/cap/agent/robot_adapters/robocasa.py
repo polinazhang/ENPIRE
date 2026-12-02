@@ -23,7 +23,7 @@ class RobocasaAdapter:
         runtime_role: str = "script",
         env_name: str | None = None,
         viewer: bool = False,
-        vlm_backend: str = "gemini",
+        vlm_backend: str = "codex",
         seed: int | None = None,
         layout_id: int | None = None,
         style_id: int | None = None,

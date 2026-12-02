@@ -68,7 +68,7 @@ class PolicyConfig:
 class LLMConfig:
     """LLM backend and model selection."""
 
-    backend: str = "bridge:claude_code"
+    backend: str = "bridge:openai_codex"
     model: Optional[str] = None
     cap_agent_url: str = "http://localhost:8200"
     mcp_config_path: str = "cap/bridge/mcp_config.json"
@@ -250,7 +250,7 @@ class ReflectionConfig:
     prompt: List[str] = field(default_factory=list)
     strategy: str = "text"  # text | vision | composite
     cameras: List[str] = field(default_factory=lambda: ["top"])
-    vlm_backend: str = "gemini"
+    vlm_backend: str = "codex"
     vlm_model: Optional[str] = None  # None → backend default
     scene_query: str = ""
     analysis_prompt: str = ""
@@ -296,8 +296,8 @@ class RewardConfig:
     # Hardware / no-oracle tasks can expose get_task_info() as a VLM reward.
     # These fields are read by real-YAM's namespace implementation and are
     # forwarded into run_script.py subprocesses by SubprocessExecutorStep.
-    vlm_backend: str = "nvidia"
-    vlm_model: Optional[str] = "gcp/google/gemini-3.1-pro-preview"
+    vlm_backend: str = "codex"
+    vlm_model: Optional[str] = "gpt-6.1-sol"
     vlm_camera: str = "top"
     vlm_reasoning_effort: str = "high"
 
@@ -342,7 +342,7 @@ class SkillReflectionConfig:
 
     enabled: bool = False
     cameras: List[str] = field(default_factory=lambda: ["top", "wrist"])
-    vlm_backend: str = "nvidia"
+    vlm_backend: str = "codex"
     vlm_model: Optional[str] = None  # None → backend default
     max_workers: int = 4  # async thread pool size
 

@@ -151,16 +151,18 @@ def test_codex_backend_builds_resume_command_with_model_and_reasoning(
         session_id="codex-session",
         config=AgentBridgeConfig(
             backend="openai_codex",
-            model="gpt-5.4-mini",
+            model="gpt-6.1-sol",
             reasoning="xhigh",
         ),
         context=context,
         output_file=output_file,
     )
 
-    assert cmd[:4] == ["codex", "exec", "resume", "--json"]
+    assert cmd[:6] == [
+        "codex", "--sandbox", "danger-full-access", "exec", "resume", "--json"
+    ]
     assert cmd[-2:] == ["codex-session", "hi"]
-    assert "-m" in cmd and "gpt-5.4-mini" in cmd
+    assert "-m" in cmd and "gpt-6.1-sol" in cmd
     assert "-o" in cmd
     assert str(output_file) in cmd
     assert 'model_reasoning_effort="xhigh"' in cmd
