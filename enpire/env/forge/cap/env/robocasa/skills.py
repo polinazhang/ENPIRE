@@ -478,6 +478,41 @@ def make_namespace(
             )
         return RobotState(arms=arms)
 
+    def get_torso_state() -> dict:
+        """Read torso extension/limits and the current arm-mount world position."""
+        e = _env()
+        return {
+            **e.get_torso_state(),
+            "arm_mount_position_m": e.get_base_pose()["base_pos"].tolist(),
+        }
+
+    def move_torso(
+        height_m: float, tolerance_m: float = 0.002, timeout_s: float = 10.0,
+    ) -> dict:
+        """Set and hold native torso extension, then synchronize planner geometry."""
+        e = _env()
+        # Validate before contacting the planner or changing the held target.
+        state = e.get_torso_state()
+        if (not np.isfinite([height_m, tolerance_m, timeout_s]).all()
+                or tolerance_m <= 0 or timeout_s <= 0
+                or not state["min_height_m"] <= height_m <= state["max_height_m"]):
+            raise ValueError("Invalid torso target, tolerance or timeout")
+        try:
+            planner = _get_planner()
+            planner.update_world_from_geoms(e.get_collision_geoms())
+        except Exception as exc:
+            return {"success": False, "status": "Planner_Update_Failed",
+                    "reason": str(exc), **get_torso_state()}
+        result = e.command_torso_height(height_m, tolerance_m, timeout_s)
+        try:
+            collision_data = e.get_collision_geoms()
+            count = planner.update_world_from_geoms(collision_data)
+        except Exception as exc:
+            return {**result, "success": False, "status": "Planner_Update_Failed",
+                    "reason": str(exc), **get_torso_state()}
+        return {**result, **get_torso_state(), "planner_obstacles": count,
+                "planner_base_position_m": np.asarray(collision_data["base_pos"]).tolist()}
+
     def get_gripper_info(side: str = "right") -> dict:
         """Detailed gripper state — use after ``close_gripper`` to check grasp.
 
@@ -2811,6 +2846,7 @@ def make_namespace(
     namespace: dict[str, Any] = {
         # State
         "get_robot_state": get_robot_state,
+        "get_torso_state": get_torso_state,
         "get_gripper_info": get_gripper_info,
         # Motion — peer planner tools (pick one explicitly per call)
         "move_with_curobo": move_with_curobo,
@@ -2820,6 +2856,7 @@ def make_namespace(
         "select_best_grasp": select_best_grasp,
         "select_best_grasp_two_step": select_best_grasp_two_step,
         "move_joint_keypoints": move_joint_keypoints,
+        "move_torso": move_torso,
         "set_gripper": set_gripper,
         "open_gripper": open_gripper,
         "close_gripper": close_gripper,

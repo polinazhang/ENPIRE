@@ -139,6 +139,9 @@ class RoboCasaEnv:
 
         # Pending OSC action from compute_eef_action. Consumed by step().
         self._pending_eef_action: np.ndarray | None = None
+        # Activated by an explicit torso command; legacy trajectories retain
+        # their existing torso action channel until then.
+        self._torso_height_target: float | None = None
 
         # Optional callback invoked after every env.step() — used by Viser
         # for per-step visualization updates without RPC overhead.
@@ -189,6 +192,21 @@ class RoboCasaEnv:
         self, action: np.ndarray
     ) -> tuple[dict, float, bool, dict]:
         with self._lock:
+            if self._torso_height_target is not None:
+                controller = self._robot.composite_controller.part_controllers["torso"]
+                height = float(self._env.sim.data.qpos[controller.qpos_index[0]])
+                # Native JOINT_POSITION consumes a normalized position delta.
+                delta = 2.0 * (self._torso_height_target - height)
+                command = (delta - controller.output_min[0]) / (
+                    controller.output_max[0] - controller.output_min[0]
+                )
+                command = controller.input_min[0] + command * (
+                    controller.input_max[0] - controller.input_min[0]
+                )
+                action = np.asarray(action).copy()
+                action[self._action_splits["torso"][0]] = np.clip(
+                    command, controller.input_min[0], controller.input_max[0]
+                )
             self._obs, self._reward, self._done, self._info = self._env.step(action)
             raw_obs = self._obs
             reward = self._reward
@@ -207,6 +225,57 @@ class RoboCasaEnv:
     # ------------------------------------------------------------------
     # EnvProtocol: State
     # ------------------------------------------------------------------
+
+    def get_torso_state(self) -> dict:
+        """Native prismatic-joint extension in metres, not shoulder world Z."""
+        with self._lock:
+            controller = self._robot.composite_controller.part_controllers.get("torso")
+            if controller is None or controller.control_dim != 1:
+                raise RuntimeError("This robot has no supported single-axis torso controller")
+            joint = controller.joint_names[0]
+            sim = self._env.sim
+            limits = sim.model.jnt_range[sim.model.joint_name2id(joint)]
+            return {
+                "height_m": float(sim.data.qpos[controller.qpos_index[0]]),
+                "velocity_m_s": float(sim.data.qvel[controller.qvel_index[0]]),
+                "min_height_m": float(limits[0]),
+                "max_height_m": float(limits[1]),
+                "target_height_m": self._torso_height_target,
+            }
+
+    def command_torso_height(
+        self, height_m: float, tolerance_m: float = 0.002, timeout_s: float = 10.0,
+    ) -> dict:
+        """Drive the existing torso actuator and retain its absolute target."""
+        state = self.get_torso_state()
+        values = np.asarray([height_m, tolerance_m, timeout_s], dtype=float)
+        if not np.isfinite(values).all() or tolerance_m <= 0 or timeout_s <= 0:
+            raise ValueError("Torso height, tolerance and timeout must be finite; tolerance/timeout positive")
+        if not state["min_height_m"] <= height_m <= state["max_height_m"]:
+            raise ValueError("Torso height is outside the native joint limits")
+        controller = self._robot.composite_controller.part_controllers["torso"]
+        if controller.input_type != "delta":
+            raise RuntimeError("Torso harness requires the native delta position controller")
+        self._torso_height_target = float(height_m)
+        settled = 0
+        try:
+            for step in range(max(1, int(timeout_s * self._env.control_freq))):
+                self._step_env_action(np.zeros(self._action_dim))
+                state = self.get_torso_state()
+                error = abs(state["height_m"] - height_m)
+                stationary = abs(state["velocity_m_s"]) <= 0.002
+                settled = settled + 1 if error <= tolerance_m and stationary else 0
+                if settled >= 3:
+                    return {"success": True, "status": "Success", "steps": step + 1,
+                            "height_error_m": error, **state}
+        except BaseException:
+            # Cancellation must not leave an unfinished target active.
+            self._torso_height_target = self.get_torso_state()["height_m"]
+            raise
+        # A failed command must not keep travelling toward an unachieved goal.
+        self._torso_height_target = state["height_m"]
+        return {"success": False, "status": "Timeout", "steps": step + 1,
+                "height_error_m": error, **self.get_torso_state()}
 
     def get_arm_observation(self, side: str) -> dict[str, np.ndarray]:
         prefix = self._obs_prefix(side)
@@ -553,6 +622,7 @@ class RoboCasaEnv:
             # New episode → new task description allowed. Refresh the cache.
             self._task_description = self._env.get_ep_meta().get("lang", "") or ""
             self._pending_eef_action = None
+            self._torso_height_target = None
         self._obs_generation += 1
         return {"ok": True, "task": self._env_name}
 
@@ -577,6 +647,7 @@ class RoboCasaEnv:
         self._env.timestep = 0
         self._env.done = False
         self._pending_eef_action = None
+        self._torso_height_target = None
         self._obs_generation += 1
         return {"ok": True, "task": self._env_name}
 
@@ -622,6 +693,7 @@ class RoboCasaEnv:
             self._info = {}
             self._task_description = self._env.get_ep_meta().get("lang", "") or ""
             self._pending_eef_action = None
+            self._torso_height_target = None
 
         return {"ok": True, "task": task_name}
 

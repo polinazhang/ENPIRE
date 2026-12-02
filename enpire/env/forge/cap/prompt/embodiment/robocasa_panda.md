@@ -3,6 +3,17 @@
 ## Tool API
 
 ```python
+def get_torso_state() -> dict:
+    """Read height_m (joint extension), velocity_m_s, min_height_m,
+    max_height_m, target_height_m and arm_mount_position_m (world XYZ)."""
+
+def move_torso(height_m: float, tolerance_m: float = 0.002, timeout_s: float = 10.0) -> dict:
+    """Move to an absolute torso joint extension in metres and hold it during
+    subsequent arm/gripper/base moves. Read limits first. Returns success,
+    status, achieved height_m and height_error_m; check success before proceeding.
+    Uses the native actuator and refreshes planner transforms/collision geometry.
+    The torso motion itself is actuator control, not a collision-free path plan.
+    """
 def get_robot_state() -> RobotState:
     """Get current joint positions, gripper state, and EE pose.
     """
